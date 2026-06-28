@@ -1,0 +1,57 @@
+# ---- Build output directories ----
+# Visual Studio / MSBuild per-config output (can appear at repo root or nested)
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+Win32/
+x86/
+ARM64/
+
+# CMake build tree
+build/
+out/
+cmake-build-*/
+
+# ---- Compiler / linker intermediates ----
+*.obj
+*.o
+*.lib
+*.a
+*.exp
+*.pdb
+*.idb
+*.ilk
+*.exe
+*.dll
+*.so
+*.so.*
+*.dylib
+*.recipe
+*.tlog
+*.lastbuildstate
+*.log
+
+# ---- CMake generated files ----
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+compile_commands.json
+
+# ---- Visual Studio user/cache files ----
+.vs/
+*.vcxproj.user
+*.suo
+*.user
+
+# ---- Editor / OS noise ----
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# ---- Local tooling settings (machine-specific) ----
+.claude/settings.local.json
