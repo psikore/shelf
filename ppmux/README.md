@@ -1,15 +1,26 @@
 # ppmux
 
-A small proof-of-concept **TCP-over-TCP tunnel** that multiplexes many
-independent TCP connections over a **single** TCP connection between a client
-and a server, built on [libuv](https://libuv.org/).
+A small proof-of-concept **TCP-over-wss tunnel** that multiplexes many
+independent TCP connections over a **single** WebSocket-over-TLS link between a
+client and a server, built on [libuv](https://libuv.org/) (event loop + TCP) and
+[mbedTLS](https://www.trustedfirmware.org/projects/mbed-tls/) (TLS + the
+SHA-1/Base64 the WebSocket handshake needs).
 
 It behaves like a minimal, one-file cousin of
 [chisel](https://github.com/jpillora/chisel): the **client** listens locally and
 forwards every connection it accepts, through one shared link, to the
 **server**, which opens a fresh connection to a fixed upstream service for each
 one. All of those logical streams are framed and interleaved over the same
-client↔server socket.
+client↔server link — which is now an encrypted WebSocket, so it traverses HTTP
+proxies / port 443 and looks like ordinary web traffic.
+
+**Dependencies: libuv + mbedTLS only** (mbedTLS 2.x *or* 3.x — both are supported;
+Ubuntu's stock `libmbedtls-dev` 2.28 works as-is). No boost, no OpenSSL, no HTTP
+library — the WebSocket upgrade handshake and RFC 6455 frame codec are hand-rolled
+([ws.hpp](ws.hpp)), and mbedTLS supplies the crypto primitives.
+
+Verified building and running on both Windows (MSVC, mbedTLS 3.6 from source) and
+Linux/WSL (GCC, mbedTLS 2.28 from apt).
 
 ```
 ppmux client                                            ppmux server
@@ -18,10 +29,11 @@ ppmux client                                            ppmux server
   curl ─┤                                                       ├─► python http.server
        │                                                        │
        ▼                                                        ▼
-┌──────────────┐   one TCP connection (the "mux")   ┌──────────────┐
+┌──────────────┐  one wss connection (the "mux")    ┌──────────────┐
 │   :3000      │═══════════════════════════════════►│    :3390     │
 │  (local in)  │◄═══════════════════════════════════│ (tunnel in)  │
-└──────────────┘     OPEN / DATA / CLOSE frames      └──────────────┘
+└──────────────┘  OPEN/DATA/CLOSE frames, each a     └──────────────┘
+                  WebSocket binary message over TLS
 ```
 
 Each locally accepted connection becomes a **stream** identified by a 32-bit id;
@@ -74,9 +86,24 @@ flowchart LR
 
 #### Windows (MSVC)
 
-Requires Visual Studio 2022 (v143 toolset, C++20) and a built libuv at
-`..\libuv` (headers in `..\libuv\include`, lib referenced by
-[uvlib.props](uvlib.props)). From a Developer prompt, or directly via MSBuild:
+Requires Visual Studio 2022 (v143 toolset, C++20), a built libuv at `..\libuv`,
+and a built mbedTLS (2.x or 3.x) at `..\mbedtls` — 3.6 from source is the path
+shown below:
+
+- **libuv** — headers in `..\libuv\include`, lib referenced by
+  [uvlib.props](uvlib.props).
+- **mbedTLS** — headers in `..\mbedtls\include`, libs `mbedtls.lib`
+  `mbedx509.lib` `mbedcrypto.lib` under `..\mbedtls\build\library\<Config>\`,
+  referenced by [mbedtls.props](mbedtls.props). Build it with its own CMake:
+
+  ```powershell
+  git clone --branch v3.6.2 https://github.com/Mbed-TLS/mbedtls.git ..\mbedtls
+  cmake -S ..\mbedtls -B ..\mbedtls\build -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF
+  cmake --build ..\mbedtls\build --config Debug
+  ```
+
+From a Developer prompt, or directly via MSBuild (`$(SolutionDir)` must point at
+the parent of both `libuv` and `mbedtls`):
 
 ```powershell
 & "C:\Program Files\Microsoft Visual Studio\2022\Professional\MSBuild\Current\Bin\MSBuild.exe" `
@@ -87,17 +114,19 @@ The executable is produced at `..\x64\Debug\ppmux.exe`.
 
 #### Linux / WSL (CMake)
 
-Install a toolchain and the system libuv, then build with CMake:
+Install a toolchain and the system libuv + mbedTLS, then build with CMake:
 
 ```bash
-sudo apt-get install -y build-essential cmake pkg-config libuv1-dev   # Ubuntu/Debian/WSL
+sudo apt-get install -y build-essential cmake pkg-config libuv1-dev libmbedtls-dev   # Ubuntu/Debian/WSL
 cmake -S . -B build
 cmake --build build
 ```
 
-The executable is produced at `build/ppmux`. CMake finds libuv via its CMake
-config package if present, otherwise via pkg-config (`libuv.pc`, shipped by
-`libuv1-dev`).
+The executable is produced at `build/ppmux`. CMake finds libuv and mbedTLS via
+their CMake config packages if present, otherwise via pkg-config / `find_library`
+(`libuv1-dev` and `libmbedtls-dev` supply both). Either mbedTLS major version
+works — Ubuntu's `libmbedtls-dev` (2.28) is fine; the version differences are
+handled by guards in [tls.hpp](tls.hpp) / [ws.hpp](ws.hpp).
 
 ### 2. Run a test scenario
 
@@ -142,6 +171,22 @@ many established connections on `:3000` (apps) and `:8080` (upstream), but
 }
 ```
 
+### 4. Prove the link is really wss
+
+With the server running, confirm `:3390` speaks TLS and does the WebSocket
+upgrade:
+
+```bash
+# TLS handshake (self-signed cert; -k / VERIFY_NONE expected):
+openssl s_client -connect 127.0.0.1:3390 </dev/null
+
+# WebSocket upgrade over TLS -> "HTTP/1.1 101 Switching Protocols":
+curl -k -i --http1.1 \
+  -H "Connection: Upgrade" -H "Upgrade: websocket" \
+  -H "Sec-WebSocket-Version: 13" -H "Sec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==" \
+  https://127.0.0.1:3390/
+```
+
 ### Command reference
 
 ```
@@ -154,18 +199,31 @@ ppmux client <server_host>  <server_port>  <local_listen_port>
 The two ends are mirror images, so most logic is shared. There are three small
 headers and two thin mode entry points.
 
+Only the **mux link** is wrapped in wss; the proxied `Endpoint` sockets stay plain
+TCP. The byte pipeline on the mux socket is:
+
+```
+uv_tcp_t  <->  mbedTLS  <->  WebSocket frames  <->  mux frames  <->  Streams/Endpoints
+ciphertext     plaintext      binary messages       OPEN/DATA/CLOSE
+```
+
 | File | Role |
 |------|------|
 | [main.cpp](main.cpp) | Argument parsing; dispatches to `run_server` / `run_client`. |
-| [mux.hpp](mux.hpp) | The wire protocol: `Mux`, frame (de)serialization, stream map, write-buffer ownership, flow control. |
-| [tunnel.hpp](tunnel.hpp) | `Endpoint` — a proxied TCP socket bound to one stream. Shared forwarding, teardown, and backpressure used by both ends. |
-| [server.cpp](server.cpp) | Accepts a tunnel; on each `OPEN`, dials the upstream and binds an `Endpoint`. |
-| [client.cpp](client.cpp) | Dials the tunnel; for each locally accepted connection, opens a stream and binds an `Endpoint`. |
+| [mux.hpp](mux.hpp) | The inner wire protocol: `Mux`, frame (de)serialization, stream map, write-buffer ownership, flow control. `send_frame` routes through `transport_send`; `mux_feed` consumes decrypted, de-WS-framed plaintext. |
+| [tls.hpp](tls.hpp) | `MuxTransport` — the TLS+WebSocket transport: the mbedTLS↔libuv BIO bridge, the `TLS_HS → WS_HS → READY` handshake state machine, `transport_send`, and the single `tls_teardown` path. Holds the embedded POC cert/key. |
+| [ws.hpp](ws.hpp) | Transport-agnostic RFC 6455: the HTTP upgrade handshake (`Sec-WebSocket-Accept` via mbedTLS SHA-1/Base64) and a stateful binary-frame codec (masking, control frames, reassembly). |
+| [tunnel.hpp](tunnel.hpp) | `Endpoint` — a proxied **plain-TCP** socket bound to one stream. Shared forwarding, teardown, and backpressure used by both ends. Unchanged by the wss work. |
+| [server.cpp](server.cpp) | Accepts a tunnel, `tls_init`s it; once the wss link is up, each `OPEN` dials the upstream and binds an `Endpoint`. |
+| [client.cpp](client.cpp) | Dials the tunnel, `tls_init`s it; once the wss link is up, starts the local listener and, for each accepted connection, opens a stream and binds an `Endpoint`. |
 
 ### Frame format
 
-Every message on the tunnel is a packed 9-byte header followed by an optional
-payload:
+Each mux frame is a packed 9-byte header followed by an optional payload. This is
+the *inner* protocol: every frame is carried as the payload of one WebSocket
+binary message, which in turn rides inside the TLS record stream. The framing
+below is what `transport_send` hands to the WebSocket encoder and what `mux_feed`
+receives back after decryption and WS-decoding.
 
 ```
  0        1                        5                        9
@@ -179,9 +237,10 @@ payload:
         CLOSE(3) — stream ended
 ```
 
-Because TCP is a byte stream, a single read may contain a partial frame, several
-frames, or a frame split across reads. `mux_read_cb` accumulates bytes in a
-per-mux buffer and dispatches only **complete** frames, keeping any remainder.
+Because the link is a byte stream, a WS message (and thus a frame) may arrive
+partially, several at once, or split across TLS records / reads. `mux_feed`
+accumulates bytes in a per-mux buffer and dispatches only **complete** frames,
+keeping any remainder.
 
 ### Stream lifecycle
 
@@ -223,12 +282,26 @@ ids of closed streams and wraps rather than overflowing.
 - **Lifetime** — the listener/config are heap-allocated to outlive setup, and a
   `Mux` and all its `Endpoint`s are freed when the tunnel connection drops.
 
+### Transport security (POC)
+
+The tunnel is encrypted (TLS, via mbedTLS) and the link is a real WebSocket, so it
+traverses HTTP proxies / port 443. But the cert handling is **POC-grade**:
+
+- The server uses an **embedded self-signed cert** ([tls.hpp](tls.hpp),
+  `PPMUX_TEST_CERT`) and the client connects with `MBEDTLS_SSL_VERIFY_NONE`. That
+  means the connection is encrypted but **not authenticated** — it stops passive
+  eavesdropping but not an active MITM. Production use needs a real cert plus
+  client-side CA verification or key pinning. The embedded key is public; do not
+  reuse it for anything real.
+
 ### Limitations (it's a POC)
 
-- No authentication, encryption, or framing integrity checks on the tunnel.
-- Per-stream **egress** flow control is not implemented: the ingress watermark
-  bounds the producer side, but a slow application socket cannot pause just its
-  own stream without head-of-line-blocking the shared tunnel — that needs a
-  windowing protocol (à la HTTP/2).
+- Per-stream **egress** flow control is still not implemented: the ingress
+  watermark bounds the producer side, but a slow application socket cannot pause
+  just its own stream without head-of-line-blocking the shared tunnel. WebSocket
+  does not add per-stream windowing — only an HTTP/2 transport would have.
 - One upstream target per server, fixed at startup.
 - IPv4 only; one tunnel client per server process is the tested path.
+- The WebSocket layer assumes both ends are ppmux: it sends unfragmented binary
+  messages and does a fixed `GET /` upgrade (no subprotocol negotiation, no path
+  routing).

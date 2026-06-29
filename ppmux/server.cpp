@@ -1,5 +1,6 @@
 #include "server.hpp"
 #include "tunnel.hpp"
+#include "tls.hpp"
 #include <string>
 #include <iostream>
 
@@ -39,12 +40,13 @@ void on_client_connect(uv_stream_t* server, int status) {
 	if (status < 0) return;
 
 	auto* cfg = reinterpret_cast<ServerConfig*>(server->data);
-	auto* mux = new Mux;	// freed when the mux connection drops (mux_read_cb)
+	auto* mux = new Mux;	// freed when the mux connection drops (tls_teardown)
 	uv_tcp_init(server->loop, &mux->socket);
 	uv_accept(server, (uv_stream_t*)&mux->socket);
 	mux->socket.data = mux;
 
-	// Each stream the client opens becomes an outbound connection to upstream.
+	// Each stream the client opens (once the wss link is up) becomes an outbound
+	// connection to upstream.
 	mux->on_remote_open = [mux, cfg](uint32_t id) {
 		auto* ep = new Endpoint;	// freed by endpoint_close
 		ep->connected = false;		// not connected to upstream yet
@@ -59,7 +61,14 @@ void on_client_connect(uv_stream_t* server, int status) {
 		uv_tcp_connect(req, &ep->tcp, (sockaddr*)&dest, on_upstream_connect);
 	};
 
-	uv_read_start((uv_stream_t*)&mux->socket, alloc_cb, mux_read_cb);
+	// Wrap the link in TLS + WebSocket. The server side waits for the client's
+	// ClientHello, so nothing to kick — the first read drives tls_pump.
+	if (!tls_init(mux, /*is_client=*/false, [] {})) {
+		uv_close((uv_handle_t*)&mux->socket, [](uv_handle_t* h) { delete reinterpret_cast<Mux*>(h->data); });
+		return;
+	}
+
+	uv_read_start((uv_stream_t*)&mux->socket, alloc_cb, mux_socket_read_cb);
 }
 
 void run_server(int listen_port, const std::string& upstream_host, int upstream_port) {
@@ -75,7 +84,7 @@ void run_server(int listen_port, const std::string& upstream_host, int upstream_
 	uv_listen((uv_stream_t*)&l->tcp, 128, on_client_connect);
 
 	std::cout << "[SERVER] listening on " << listen_port
-		<< " -> upstream " << upstream_host << ":" << upstream_port << "\n";
+		<< " (wss) -> upstream " << upstream_host << ":" << upstream_port << "\n";
 
 	uv_run(loop, UV_RUN_DEFAULT);
 }

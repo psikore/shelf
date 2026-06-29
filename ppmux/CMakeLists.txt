@@ -19,6 +19,20 @@ else()
     target_link_libraries(ppmux PRIVATE PkgConfig::LIBUV)
 endif()
 
+# mbedTLS (2.x or 3.x): the only new dependency. Provides TLS for the tunnel plus
+# the SHA-1/Base64 used by the WebSocket handshake (ws.hpp). Prefer the CMake config
+# package (shipped by 3.x); else link the three libs by name — Ubuntu's
+# libmbedtls-dev (2.28) has no config package but find_library locates the .so.
+find_package(MbedTLS CONFIG QUIET)
+if(TARGET MbedTLS::mbedtls)
+    target_link_libraries(ppmux PRIVATE MbedTLS::mbedtls MbedTLS::mbedx509 MbedTLS::mbedcrypto)
+else()
+    find_library(MBEDTLS_LIB    mbedtls    REQUIRED)
+    find_library(MBEDX509_LIB   mbedx509   REQUIRED)
+    find_library(MBEDCRYPTO_LIB mbedcrypto REQUIRED)
+    target_link_libraries(ppmux PRIVATE ${MBEDTLS_LIB} ${MBEDX509_LIB} ${MBEDCRYPTO_LIB})
+endif()
+
 # libuv needs threads (and dl on Linux).
 find_package(Threads REQUIRED)
 target_link_libraries(ppmux PRIVATE Threads::Threads ${CMAKE_DL_LIBS})

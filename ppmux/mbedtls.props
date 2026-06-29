@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ImportGroup Label="PropertySheets" />
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(SolutionDir)mbedtls\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <!-- mbedTLS >= 3.0, built with its CMake build into ..\mbedtls\build.
+           Adjust the path if you build mbedTLS elsewhere. -->
+      <!-- bcrypt.lib: mbedTLS's Windows entropy source uses BCryptGenRandom. -->
+      <AdditionalDependencies>$(SolutionDir)mbedtls\build\library\$(Configuration)\mbedtls.lib;$(SolutionDir)mbedtls\build\library\$(Configuration)\mbedx509.lib;$(SolutionDir)mbedtls\build\library\$(Configuration)\mbedcrypto.lib;bcrypt.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup />
+</Project>

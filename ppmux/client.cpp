@@ -1,5 +1,6 @@
 #include "client.hpp"
 #include "tunnel.hpp"
+#include "tls.hpp"
 #include <iostream>
 
 // Carried on the connect request, then reused as the local listener's context.
@@ -31,6 +32,21 @@ void on_local_accept(uv_stream_t* listener, int status) {
 	std::cout << "[CLIENT] local connection -> stream " << id << "\n";
 }
 
+// Begin accepting local application connections. Called only once the wss link to
+// the server is fully established (the tls_init on_ready callback).
+void start_local_listener(ClientCtx* ctx) {
+	auto* listener = new uv_tcp_t;
+	uv_tcp_init(ctx->mux->socket.loop, listener);
+	listener->data = ctx;
+
+	sockaddr_in addr;
+	uv_ip4_addr("0.0.0.0", ctx->local_port, &addr);
+	uv_tcp_bind(listener, (sockaddr*)&addr, 0);
+	uv_listen((uv_stream_t*)listener, 128, on_local_accept);
+
+	std::cout << "[CLIENT] listening locally on " << ctx->local_port << "\n";
+}
+
 void on_mux_connected(uv_connect_t* req, int status) {
 	auto* ctx = static_cast<ClientCtx*>(req->data);
 	delete req;
@@ -43,19 +59,17 @@ void on_mux_connected(uv_connect_t* req, int status) {
 
 	Mux* mux = ctx->mux;
 
-	// Read frames coming back from the server (DATA/CLOSE for our streams).
-	uv_read_start((uv_stream_t*)&mux->socket, alloc_cb, mux_read_cb);
+	// Wrap the link in TLS + WebSocket. The local listener does not open until
+	// both handshakes complete, so streams are never opened before the tunnel is
+	// ready to carry them.
+	if (!tls_init(mux, /*is_client=*/true, [ctx] { start_local_listener(ctx); })) {
+		std::cerr << "[CLIENT] tls init failed\n";
+		delete ctx;
+		return;
+	}
 
-	auto* listener = new uv_tcp_t;
-	uv_tcp_init(mux->socket.loop, listener);
-	listener->data = ctx;
-
-	sockaddr_in addr;
-	uv_ip4_addr("0.0.0.0", ctx->local_port, &addr);
-	uv_tcp_bind(listener, (sockaddr*)&addr, 0);
-	uv_listen((uv_stream_t*)listener, 128, on_local_accept);
-
-	std::cout << "[CLIENT] listening locally on " << ctx->local_port << "\n";
+	uv_read_start((uv_stream_t*)&mux->socket, alloc_cb, mux_socket_read_cb);
+	tls_pump(mux->transport);	// kick the handshake: flush the ClientHello
 }
 
 void run_client(const std::string& server_host, int server_port, int local_port) {

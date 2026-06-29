@@ -38,5 +38,11 @@
     <ClInclude Include="tunnel.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="ws.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="tls.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>
