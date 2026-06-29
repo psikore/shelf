@@ -19,30 +19,34 @@ Linux/WSL (GCC + mbedTLS 2.28 from apt).
 ## Build
 
 This project lives in a multi-project repo (`shelf/`); the working dir is `ppmux/`.
+The native deps (libuv, mbedTLS) are **not** checked in — they live under
+`shelf/third_party/` (git-ignored at the shelf root) and are reproduced from pinned
+upstream tags by `shelf/scripts/bootstrap-deps.{ps1,sh}`. Don't commit them.
 
 ### Windows (MSVC) — the primary path
-Requires VS 2022 (v143, C++20), a prebuilt libuv at `..\libuv`, and a prebuilt
-mbedTLS at `..\mbedtls`:
-- libuv: headers in `..\libuv\include`, lib at `..\libuv\build\<Config>\libuv.lib`
-  (wired via [uvlib.props](uvlib.props)).
-- mbedTLS: headers in `..\mbedtls\include`, libs `mbedtls.lib` `mbedx509.lib`
-  `mbedcrypto.lib` under `..\mbedtls\build\library\<Config>\` plus `bcrypt.lib`
-  (Windows entropy uses `BCryptGenRandom`) — wired via [mbedtls.props](mbedtls.props).
-  Build it with its own CMake:
-  `cmake -S ..\mbedtls -B ..\mbedtls\build -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF && cmake --build ..\mbedtls\build --config Debug`.
-
-`$(SolutionDir)` must point at the parent of `libuv` and `mbedtls`.
+Run `pwsh scripts\bootstrap-deps.ps1` (from the shelf root) once to clone+build
+libuv + mbedTLS into `third_party\`, then build ppmux. The prop sheets resolve the
+deps root as `$(DepsRoot)`: the `PPMUX_DEPS_ROOT` env var if set, else
+`$(ProjectDir)..\third_party\`. **This deliberately does NOT use `$(SolutionDir)`**
+so the build works the same in the VS IDE (open `ppmux.vcxproj`, press Build) and
+on the command line. Under the deps root:
+- libuv: `libuv\include` + `libuv\build\<Config>\libuv.lib` ([uvlib.props](uvlib.props)).
+- mbedTLS: `mbedtls\include` + `mbedtls\build\library\<Config>\{mbedtls,mbedx509,mbedcrypto}.lib`
+  plus `bcrypt.lib` (Windows entropy uses `BCryptGenRandom`) ([mbedtls.props](mbedtls.props)).
 
 ```powershell
 & "C:\Program Files\Microsoft Visual Studio\2022\Professional\MSBuild\Current\Bin\MSBuild.exe" `
-  ppmux.vcxproj /p:Configuration=Debug /p:Platform=x64 "/p:SolutionDir=D:\projects\cpp\\"
+  ppmux.vcxproj /p:Configuration=Debug /p:Platform=x64
 ```
-Output: `..\x64\Debug\ppmux.exe`.
+Output: `x64\Debug\ppmux.exe` under the project. (Build `third_party` in the same
+Config you build ppmux — pass `-Config Release` to the bootstrap for Release.)
 
 ### Linux / WSL (CMake)
+On Linux the deps come from the **system** (not `third_party/`): `bootstrap-deps.sh`
+installs them via the distro package manager.
 ```bash
-sudo apt-get install -y build-essential cmake pkg-config libuv1-dev libmbedtls-dev
-cmake -S . -B build && cmake --build build
+./scripts/bootstrap-deps.sh          # apt/dnf/pacman: libuv + mbedTLS + toolchain
+cmake -S ppmux -B ppmux/build && cmake --build ppmux/build
 ```
 Output: `build/ppmux`. [CMakeLists.txt](CMakeLists.txt) finds libuv and mbedTLS via
 their CMake config packages, falling back to pkg-config / `find_library`.

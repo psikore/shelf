@@ -84,49 +84,57 @@ flowchart LR
 
 ### 1. Build
 
+The native dependencies (libuv, mbedTLS) are **not** checked in. They live under
+`shelf\third_party\` (git-ignored) and are reproduced from pinned upstream tags by
+the bootstrap scripts in `shelf\scripts\`. Run the bootstrap once, then build.
+
 #### Windows (MSVC)
 
-Requires Visual Studio 2022 (v143 toolset, C++20), a built libuv at `..\libuv`,
-and a built mbedTLS (2.x or 3.x) at `..\mbedtls` — 3.6 from source is the path
-shown below:
+Requires Visual Studio 2022 (v143 toolset, C++20) plus git and cmake on PATH
+(cmake ships with VS's "C++ CMake tools"). Build the deps, then ppmux:
 
-- **libuv** — headers in `..\libuv\include`, lib referenced by
-  [uvlib.props](uvlib.props).
-- **mbedTLS** — headers in `..\mbedtls\include`, libs `mbedtls.lib`
-  `mbedx509.lib` `mbedcrypto.lib` under `..\mbedtls\build\library\<Config>\`,
-  referenced by [mbedtls.props](mbedtls.props). Build it with its own CMake:
+```powershell
+# from the shelf repo root — clones + builds libuv + mbedTLS into shelf\third_party\
+pwsh scripts\bootstrap-deps.ps1            # add -Config Release for a release build
+```
 
-  ```powershell
-  git clone --branch v3.6.2 https://github.com/Mbed-TLS/mbedtls.git ..\mbedtls
-  cmake -S ..\mbedtls -B ..\mbedtls\build -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF
-  cmake --build ..\mbedtls\build --config Debug
-  ```
+The prop sheets ([uvlib.props](uvlib.props), [mbedtls.props](mbedtls.props)) find
+the deps via `$(DepsRoot)`, which defaults to `..\third_party\` relative to the
+project — i.e. exactly what the bootstrap populates:
 
-From a Developer prompt, or directly via MSBuild (`$(SolutionDir)` must point at
-the parent of both `libuv` and `mbedtls`):
+- **libuv** — `third_party\libuv\include`, lib `third_party\libuv\build\<Config>\libuv.lib`.
+- **mbedTLS** — `third_party\mbedtls\include`, libs `mbedtls.lib` `mbedx509.lib`
+  `mbedcrypto.lib` under `third_party\mbedtls\build\library\<Config>\` (plus
+  `bcrypt.lib`, used by mbedTLS's Windows entropy source).
+
+The build does **not** depend on `$(SolutionDir)`, so it works whether you **open
+`ppmux.vcxproj` directly in the VS 2022 IDE** (just press Build) or use MSBuild:
 
 ```powershell
 & "C:\Program Files\Microsoft Visual Studio\2022\Professional\MSBuild\Current\Bin\MSBuild.exe" `
-  ppmux.vcxproj /p:Configuration=Debug /p:Platform=x64 "/p:SolutionDir=D:\projects\cpp\\"
+  ppmux.vcxproj /p:Configuration=Debug /p:Platform=x64
 ```
 
-The executable is produced at `..\x64\Debug\ppmux.exe`.
+If your libuv/mbedTLS live elsewhere, set the **`PPMUX_DEPS_ROOT`** environment
+variable to the folder that contains `libuv\` and `mbedtls\` — the prop sheets
+honour it over the default. The executable is produced at `x64\Debug\ppmux.exe`
+under the project.
 
 #### Linux / WSL (CMake)
 
-Install a toolchain and the system libuv + mbedTLS, then build with CMake:
+On Linux the build consumes libuv + mbedTLS from the **system** (pkg-config /
+`find_library`), so the dependency story is the distro package manager rather than
+`third_party\`. The bootstrap script installs them:
 
 ```bash
-sudo apt-get install -y build-essential cmake pkg-config libuv1-dev libmbedtls-dev   # Ubuntu/Debian/WSL
-cmake -S . -B build
-cmake --build build
+# from the shelf repo root
+./scripts/bootstrap-deps.sh                # apt / dnf / pacman
+cmake -S ppmux -B ppmux/build && cmake --build ppmux/build
 ```
 
-The executable is produced at `build/ppmux`. CMake finds libuv and mbedTLS via
-their CMake config packages if present, otherwise via pkg-config / `find_library`
-(`libuv1-dev` and `libmbedtls-dev` supply both). Either mbedTLS major version
-works — Ubuntu's `libmbedtls-dev` (2.28) is fine; the version differences are
-handled by guards in [tls.hpp](tls.hpp) / [ws.hpp](ws.hpp).
+The executable is produced at `build/ppmux`. Either mbedTLS major version works —
+Ubuntu's `libmbedtls-dev` (2.28) is fine; the version differences are handled by
+guards in [tls.hpp](tls.hpp) / [ws.hpp](ws.hpp).
 
 ### 2. Run a test scenario
 
@@ -193,6 +201,26 @@ curl -k -i --http1.1 \
 ppmux server <listen_port> <upstream_host> <upstream_port>
 ppmux client <server_host>  <server_port>  <local_listen_port>
 ```
+
+### Debug the server in Visual Studio
+
+To step through the server, run everything *else* from the harness and let VS own
+the server process:
+
+1. Set a breakpoint in [server.cpp](server.cpp) (e.g. `on_client_connect`,
+   `on_remote_open`, `on_upstream_connect`) and press **F5**. The debug arguments
+   are preset to `server 3390 127.0.0.1 8080` in `ppmux.vcxproj.user`.
+2. Run the harness (from the shelf root). It starts the upstream, waits for your
+   server's port to open, starts the client, and drives traffic:
+
+   ```powershell
+   pwsh scripts\run-harness.ps1
+   ```
+
+   Press **Enter** to send one request at a time (`curl → client → your server →
+   upstream`), so breakpoints hit on demand; **Q** then Enter to quit (the harness
+   stops the client + upstream it started, never the server). `-Batch N` fires N
+   requests non-interactively; `-Path /foo`, `-Python <path>` as needed.
 
 ## Architecture
 

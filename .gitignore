@@ -2,3 +2,7 @@
 .vs/
 .venv/
 .idea/
+
+# Third-party C/C++ dependencies (libuv, mbedTLS). Cloned + built locally by
+# scripts/bootstrap-deps.{ps1,sh}; never checked in (source + build artifacts).
+/third_party/

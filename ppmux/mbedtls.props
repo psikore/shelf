@@ -1,17 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ImportGroup Label="PropertySheets" />
-  <PropertyGroup Label="UserMacros" />
+  <!-- $(DepsRoot) is normally already set by uvlib.props (imported first). Redefine
+       it here with the same defaults so this sheet also works standalone. See
+       uvlib.props for what DepsRoot is and how to override it (PPMUX_DEPS_ROOT). -->
+  <PropertyGroup Label="UserMacros">
+    <DepsRoot Condition="'$(DepsRoot)' == '' and '$(PPMUX_DEPS_ROOT)' != ''">$(PPMUX_DEPS_ROOT)\</DepsRoot>
+    <DepsRoot Condition="'$(DepsRoot)' == ''">$(ProjectDir)..\third_party\</DepsRoot>
+  </PropertyGroup>
   <PropertyGroup />
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(SolutionDir)mbedtls\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(DepsRoot)mbedtls\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
-      <!-- mbedTLS >= 3.0, built with its CMake build into ..\mbedtls\build.
-           Adjust the path if you build mbedTLS elsewhere. -->
-      <!-- bcrypt.lib: mbedTLS's Windows entropy source uses BCryptGenRandom. -->
-      <AdditionalDependencies>$(SolutionDir)mbedtls\build\library\$(Configuration)\mbedtls.lib;$(SolutionDir)mbedtls\build\library\$(Configuration)\mbedx509.lib;$(SolutionDir)mbedtls\build\library\$(Configuration)\mbedcrypto.lib;bcrypt.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <!-- mbedTLS >= 2.x, built with its own CMake build into ..\mbedtls\build.
+           bcrypt.lib: mbedTLS's Windows entropy source uses BCryptGenRandom. -->
+      <AdditionalDependencies>$(DepsRoot)mbedtls\build\library\$(Configuration)\mbedtls.lib;$(DepsRoot)mbedtls\build\library\$(Configuration)\mbedx509.lib;$(DepsRoot)mbedtls\build\library\$(Configuration)\mbedcrypto.lib;bcrypt.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup />
