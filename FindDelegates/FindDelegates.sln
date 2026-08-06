@@ -1,0 +1,25 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.37027.9 d17.14
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FindDelegates", "FindDelegates\FindDelegates.csproj", "{F16053E1-D04B-45AF-BE25-1AD893D0E6C2}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{F16053E1-D04B-45AF-BE25-1AD893D0E6C2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F16053E1-D04B-45AF-BE25-1AD893D0E6C2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F16053E1-D04B-45AF-BE25-1AD893D0E6C2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F16053E1-D04B-45AF-BE25-1AD893D0E6C2}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {A4C687F7-2260-4AAF-A662-36F577D8CA51}
+	EndGlobalSection
+EndGlobal

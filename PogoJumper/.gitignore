@@ -1,0 +1,80 @@
+# ---- Visual Studio / MSBuild ----
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+[Xx]64/
+[Xx]86/
+build/
+bld/
+[Ll]og/
+[Ll]ogs/
+
+# VS working / user files
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.userprefs
+*.rsuser
+
+# Build results / binaries
+*.dll
+*.exe
+*.pdb
+*.obj
+*.o
+*.lib
+*.exp
+*.ilk
+*.idb
+*.tlog
+*.cache
+*.ipdb
+*.iobj
+*.pgc
+*.pgd
+*.meta
+
+# MSBuild artifacts
+*.csproj.FileListAbsolute.txt
+*.AssemblyReference.cache
+*.CoreCompileInputs.cache
+*.nupkg
+*.snupkg
+project.lock.json
+project.assets.json
+*.nuget.props
+*.nuget.targets
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ---- Editors / OS ----
+.idea/
+*.swp
+*.swo
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+# ---- Misc temp ----
+*.tmp
+*.temp
+*.bak
+*.log
