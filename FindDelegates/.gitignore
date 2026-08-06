@@ -1,0 +1,72 @@
+# ---- Build output ----
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+[Xx]64/
+[Xx]86/
+[Ww][Ii][Nn]32/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+[Bb]uild/
+[Bb]uilds/
+[Oo]ut/
+[Ll]og/
+[Ll]ogs/
+
+# ---- Compiled binaries & intermediates ----
+*.dll
+*.exe
+*.pdb
+*.obj
+*.o
+*.ilk
+*.exp
+*.lib
+*.cache
+*.tlog
+*.res
+*.pch
+*.idb
+*.meta
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# ---- Visual Studio / Rider / VS Code ----
+.vs/
+.vscode/
+.idea/
+*.userprefs
+*_i.c
+*_p.c
+*_h.h
+
+# ---- NuGet ----
+*.nupkg
+*.snupkg
+packages/
+!packages/build/
+*.nuget.props
+*.nuget.targets
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# ---- MSBuild / test / misc ----
+*.VisualState.xml
+TestResult*.xml
+[Tt]est[Rr]esult*/
+*.[Cc]ache
+BenchmarkDotNet.Artifacts/
+
+# ---- Claude Code (keep shared settings, ignore personal/local) ----
+.claude/settings.local.json
+
+# ---- OS files ----
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
