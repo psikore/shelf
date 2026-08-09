@@ -73,6 +73,9 @@ Desktop.ini
 $RECYCLE.BIN/
 .DS_Store
 
+# ---- Downloaded symbols (Get-MsSymbols.ps1 default -OutDir) ----
+symbols/
+
 # ---- Misc temp ----
 *.tmp
 *.temp
