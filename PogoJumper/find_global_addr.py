@@ -29,6 +29,17 @@ DEFAULT_SYMBOLS = [
     "AmsiCloseSession", "AmsiScanBuffer", "AmsiScanString",
 ]
 
+# --- PE header constants ---
+PE32PLUS_MAGIC = 0x20B          # IMAGE_OPTIONAL_HEADER64.Magic (x64)
+
+# --- x64 encoding constants for the `lea reg,[rip+disp32]` byte scan ---
+# Matching REX.W? 8D /r  ModR/M(mod=00, rm=101)  disp32
+REX_W_PREFIXES = (0x48, 0x49, 0x4C, 0x4D)  # REX with W set: W, WB, WR, WRB
+OPCODE_LEA = 0x8D                          # LEA r64, m
+MODRM_MOD_RM_MASK = 0xC7                    # isolate mod(2) + rm(3) of ModR/M
+MODRM_RIP_DISP32 = 0x05                     # mod=00, rm=101 -> [rip+disp32]
+LEA_RIP_INSN_LEN = 7                        # REX(1)+opcode(1)+modrm(1)+disp32(4)
+
 
 def rip_target(insn):
     """Absolute RVA a RIP-relative memory operand points at, or None."""
@@ -65,11 +76,12 @@ def find_string_lea_sites(code, code_rva, str_rva):
     of trusting a linear disassembly to stay aligned across a huge .text.
     """
     sites = []
-    for i in range(len(code) - 7):
-        if code[i] in (0x48, 0x49, 0x4C, 0x4D) and code[i + 1] == 0x8D and (code[i + 2] & 0xC7) == 0x05:
+    for i in range(len(code) - LEA_RIP_INSN_LEN):
+        if (code[i] in REX_W_PREFIXES and code[i + 1] == OPCODE_LEA
+                and (code[i + 2] & MODRM_MOD_RM_MASK) == MODRM_RIP_DISP32):
             disp = int.from_bytes(code[i + 3:i + 7], "little", signed=True)
             insn_rva = code_rva + i
-            if insn_rva + 7 + disp == str_rva:
+            if insn_rva + LEA_RIP_INSN_LEN + disp == str_rva:
                 sites.append(insn_rva)
     return sites
 
@@ -135,7 +147,7 @@ def main():
 
     pe = pefile.PE(path, fast_load=True)
     pe.parse_data_directories()
-    if pe.OPTIONAL_HEADER.Magic != 0x20B:
+    if pe.OPTIONAL_HEADER.Magic != PE32PLUS_MAGIC:
         print("This script handles x64 (PE32+) images only.")
         sys.exit(2)
 

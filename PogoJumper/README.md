@@ -8,6 +8,9 @@ headers don't hand you directly.
   the loaded RVA of a group. See `PogoJumper.exe <dll> [section]`.
 - **find_global_addr.py** (Python) — locates the global variable that holds a
   runtime-resolved function pointer.
+- **find_amsi_globals.py** (Python) — targeted: finds clr.dll's AMSI init
+  function and the four globals it owns (the two fn pointers, the
+  `HAMSICONTEXT*`, and the init flag).
 - **find_pe_timestamp.py** (Python) — prints the linker PE timestamp
   (`IMAGE_FILE_HEADER.TimeDateStamp`) from an image on disk.
 - **find_pe_imagesize.py** (Python) — prints `IMAGE_OPTIONAL_HEADER.SizeOfImage`.
@@ -67,6 +70,62 @@ VAs are shown (correct only when ASLR doesn't relocate the module).
 - Symbols the module doesn't resolve print `string not found` and are skipped.
 - If a store is found without a preceding `GetProcAddress` call, the line is
   flagged so you can eyeball it — the pattern matched loosely.
+
+## find_amsi_globals.py
+
+Targeted counterpart to `find_global_addr.py`: instead of one pointer at a time,
+it finds the single CLR function that sets up AMSI and reports the **four** globals
+that function owns, all in one shot:
+
+1. the `AmsiInitialize` function-pointer global,
+2. the `AmsiScanBuffer` function-pointer global,
+3. the `HAMSICONTEXT*` context pointer the function publishes, and
+4. the one-shot "AMSI initialised" flag.
+
+Everything is derived from the code pattern (nothing is hardcoded): it locates the
+two `GetProcAddress` resolutions, aligns and bounds the enclosing function, then
+picks out the context global (a writable pointer that is both read and written,
+excluding the two fn pointers) and the flag (a writable global that is both
+tested-with-a-branch and set to a non-zero immediate).
+
+### Requirements
+
+- Python 3.8+, `pip install pefile capstone`
+- x64 (PE32+) target
+
+### Usage
+
+```sh
+# Static (preferred-base VAs)
+python find_amsi_globals.py "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\clr.dll"
+
+# Also print live VAs against a running module base (from a debugger / probe)
+python find_amsi_globals.py path\to\clr.dll --base 0x7ffab1230000
+```
+
+### Example output
+
+```
+image: C:\Windows\Microsoft.NET\Framework64\v4.0.30319\clr.dll
+base 0x180000000, GetProcAddress IAT ['0x741778']
+
+function entry   RVA 0x0058C024  (VA 0x18058C024, file 0x58B424, .text)
+  spans 0x58C024..0x58C1C5, 104 instructions
+
+AmsiInitialize ptr  RVA 0x00929880  (VA 0x180929880, file 0x927680, .data)
+    resolved 0x58C0B1 -> stored 0x58C0B7
+AmsiScanBuffer ptr  RVA 0x00929890  (VA 0x180929890, file 0x927690, .data)
+    resolved 0x58C0E7 -> stored 0x58C0ED
+HAMSICONTEXT* ptr   RVA 0x00929888  (VA 0x180929888, file 0x927688, .data)
+    published 0x58C103
+init flag           RVA 0x0092A748  (VA 0x18092A748, file 0x928548, .data)
+    tested 0x58C072, set 0x58C113
+```
+
+The three pointers sit in a contiguous 24-byte block — effectively
+`struct { PFN AmsiInitialize; HAMSICONTEXT ctx; PFN AmsiScanBuffer; }` — with the
+byte flag separately at `0x92A748`. `--base` adds a `live VA` to each line; the
+process exits 0 only when all four globals are found.
 
 ## find_pe_timestamp.py
 
