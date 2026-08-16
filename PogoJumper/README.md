@@ -340,3 +340,41 @@ rewrote the in-memory header.
   (the build is pinned to `x64` / `v4.8`).
 - The `--rva` values are specific to one clr.dll build; re-run `find_global_addr.py`
   if you point it at a different binary.
+
+### REX Details
+
+#### What a REX prefix is
+x86-64 added a family of optional single-byte REX prefixes in the range 0x40–0x4F. When present, a REX prefix sits immediately before the opcode and extends the instruction in two ways: it can widen operands to 64 bits, and it supplies the extra high bits needed to address the 8 new registers (r8–r15) that 64-bit mode introduced.
+
+The byte is structured as a fixed high nibble 0100 plus four one-bit flags:
+
+ 7 6 5 4 3 2 1 0
+ 0 1 0 0 W R X B
+W — operand size. W=1 promotes the operation to 64-bit (e.g. rax instead of eax).
+R — extends the ModR/M reg field (the register operand) to reach r8–r15.
+X — extends the SIB index field (for scaled-index memory addressing).
+B — extends the ModR/M rm / SIB base / opcode register field.
+So the low nibble is just the WRXB bits. 0x40 is REX with all flags clear; 0x4F is all set.
+
+#### Why exactly those four values
+The scan is looking for lea r64, [rip+disp32] — a 64-bit lea loading a RIP-relative address into a general register. Two facts pin down which REX bytes can begin that instruction:
+
+W must be 1. The target register is a 64-bit pointer (rax, rcx, … or r8–r15), so the instruction is operand-size 64. That forces the W bit set → low nibble 1xxx → byte 0x48 or higher within the REX range.
+
+X is irrelevant / effectively 0 here. For a pure [rip+disp32] operand, the ModR/M is mod=00, rm=101 and there is no SIB byte — RIP-relative addressing doesn't use an index. So the X bit isn't exercised; the encoder emits it as 0.
+
+That leaves W=1, X=0, and R/B free to be either value (depending on which destination register is used). Enumerating W=1, X=0 with R and B each 0 or 1:
+
+Byte	W R X B	meaning	reachable dest register
+0x48	1 0 0 0	REX.W	rax–rdi
+0x49	1 0 0 1	REX.W + B	(B extends rm/base — see note)
+0x4C	1 1 0 0	REX.W + R	r8–r15 as the dest (reg)
+0x4D	1 1 0 1	REX.W + R + B	both extended
+Those are precisely the four in the tuple. The gaps — 0x4A, 0x4B, 0x4E, 0x4F — are the ones with X=1, which can't appear on a RIP-relative lea because there's no index byte to extend.
+
+#### One subtlety worth flagging
+The comment abbreviates the flags as "W, WB, WR, WRB." For a lea, the destination register lives in the ModR/M reg field, which is extended by R, not B. So the register that actually changes the low nibble from 0x48→0x4C is the one selected by R. The B bit (0x49, 0x4D) extends the rm/base field — but in a [rip+disp32] operand the rm field is the fixed 101 that means "RIP," so B has nothing meaningful to extend there.
+
+In practice, real compilers emit 0x48 or 0x4C for lea reg,[rip+…] (destination in rax–rdi vs r8–r15). Including 0x49 and 0x4D makes the scanner tolerant — it won't miss an odd encoding — at the negligible cost of a couple of theoretically-unusual prefixes. That over-inclusiveness is harmless because the match is confirmed afterward by the disp32 arithmetic pointing exactly at the target string, so a false REX byte can't produce a spurious hit.
+
+Net: the tuple is "every REX byte that can legally start a 64-bit RIP-relative lea," which is W=1, X=0, R and B free → 0x48, 0x49, 0x4C, 0x4D.
