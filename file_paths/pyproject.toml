@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "file-paths"
+version = "0.1.0"
+description = "Classify a path string as a Windows or POSIX pathlib pure path."
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+fd = "file_paths:cli"
+
+[dependency-groups]
+dev = ["pytest>=8", "pyright>=1.1"]
+
+[tool.hatch.build.targets.wheel]
+# flat module layout: __main__.py stays in the repo for `python -m file_paths`
+# but must not be installed as a top-level module.
+include = ["file_paths.py"]
+
+[tool.pytest.ini_options]
+testpaths = ["."]
+
+[tool.pyright]
+include = ["file_paths.py", "__main__.py", "test_file_paths.py"]
+venvPath = "."
+venv = ".venv"
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
