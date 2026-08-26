@@ -1,0 +1,93 @@
+// The single source of truth for the UI stream and the XML capture alike.
+//
+// Regenerate after editing:
+//   python -m grpc_tools.protoc -I. --python_out=. --pyi_out=. \
+//          --grpc_python_out=. capture.proto
+
+syntax = "proto3";
+
+package capture;
+
+import "google/protobuf/any.proto";
+import "google/protobuf/descriptor.proto";
+
+// ---------------------------------------------------------------------------
+// Column visibility. This is the protobuf answer to dataclass field metadata:
+// a custom option on the field itself, so one message can feed a narrow table
+// and a complete capture without a second "view" message to keep in sync.
+//
+// Unannotated messages render every field, so you only mark fields once a
+// message grows wider than its table.
+// ---------------------------------------------------------------------------
+extend google.protobuf.FieldOptions {
+  // Render this field in the UI table. The capture gets every field regardless.
+  bool ui = 50001;
+}
+
+// ---------------------------------------------------------------------------
+// Events. Same three as before, now a oneof so the stream is one message type.
+// ---------------------------------------------------------------------------
+
+message TableStartEvent {
+  string name = 1;
+  // Full message name of the row type, e.g. "capture.Process". The descriptor
+  // pool turns it back into a class, so there is no registry to maintain.
+  string row_type = 2;
+  // Per-table UI override. Empty -> use the (ui) options on the row type.
+  repeated string columns = 3;
+}
+
+message TableRowEvent {
+  // Any keeps the servicer, the sinks and the renderer generic: adding a table
+  // means adding a message, not editing this file.
+  //
+  // If your set of tables is fixed and you want the rows without a parse, make
+  // this a oneof instead:  oneof row { Process process = 1; Module module = 2; }
+  google.protobuf.Any row = 1;
+}
+
+message TableCloseEvent {
+  string name = 1;
+  uint64 rows = 2;
+}
+
+message Event {
+  oneof kind {
+    TableStartEvent table_start = 1;
+    TableRowEvent table_row = 2;
+    TableCloseEvent table_close = 3;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Row types. Add fields freely: they land in the capture automatically, and in
+// the table only if you mark them.
+// ---------------------------------------------------------------------------
+
+message Process {
+  uint32 pid = 1 [(ui) = true];
+  string name = 2 [(ui) = true];
+
+  // captured, not rendered
+  string description = 3;
+  double cpu = 4;
+  uint64 memory = 5;
+  string exe = 6;
+  string cmdline = 7;
+  string user = 8;
+  uint32 parent_pid = 9;
+  uint32 threads = 10;
+  bool elevated = 11;
+}
+
+// ---------------------------------------------------------------------------
+// The service. Server-streaming: one request, an unbounded stream of events.
+// ---------------------------------------------------------------------------
+
+message CaptureRequest {
+  string target = 1;
+}
+
+service Capture {
+  rpc Stream(CaptureRequest) returns (stream Event);
+}
