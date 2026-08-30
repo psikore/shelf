@@ -1,0 +1,6 @@
+#include <Windows.h>
+#include <cstdio>
+
+int main(int argc, char* argv[]) {
+    printf("Hello world where are you?");
+}
