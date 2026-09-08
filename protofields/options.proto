@@ -1,0 +1,19 @@
+syntax = "proto3";
+package myorg;
+
+import "google/protobuf/descriptor.proto";
+
+extend google.protobuf.FieldOptions {
+    bool renderable = 50001;
+    RenderHint render_hint = 50002;
+}
+
+message RenderHint {
+    bool visible = 1;
+    string label = 2;
+    string placeholder = 3;     // shown when the value is empty
+}
+
+extend google.protobuf.EnumValueOptions {
+    string display_name = 50030;
+}
